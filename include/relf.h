@@ -37,10 +37,14 @@ void qsort(void *base, size_t nmemb, size_t size, int (*compar)(const void *, co
 
 /* some stdio.h-avoidance */
 struct _IO_FILE;
-int fprintf(struct _IO_FILE * restrict,  const char * restrict, ...);
+int fprintf(struct _IO_FILE *__restrict, const char *__restrict, ...);
 int fflush(struct _IO_FILE *);
 #ifndef stderr  /* guard against musl's #definition of stderr */
+#ifdef __cplusplus /* C++ clients have glibc's stdio.h, which declares no const */
+extern struct _IO_FILE *stderr;
+#else
 extern struct _IO_FILE *const stderr;
+#endif
 #endif
 
 /* 
@@ -621,9 +625,9 @@ struct auxv_copy_status copy_and_resize_auxv(
 	size_t in_additional_asciiz_data_nbytes
 )
 {
-	char *dest_start = dest;
+	char *dest_start = (char *) dest;
 	char *dest_end = dest_start + total_bytes_at_dest;
-	char *pos = dest;
+	char *pos = (char *) dest;
 	struct auxv_limits tmp_limits;
 	struct auxv_limits *limits;
 	if (maybe_limits_cached) limits = maybe_limits_cached;
@@ -639,8 +643,8 @@ struct auxv_copy_status copy_and_resize_auxv(
     if ((needed_end_outpos) - pos > BYTES_REMAINING) { \
       fprintf(stderr, "ran out of bytes at " # elt " (needed %ld, remaining %ld)\n", (long) ((needed_end_outpos) - pos), (long)(BYTES_REMAINING) ); fflush(stderr); \
       return (struct auxv_copy_status) { \
-        .nbytes_used = pos - dest_start, \
-        .last_component_copied = ((elt)-1), \
+        .last_component_copied = (enum auxv_component) ((elt)-1), \
+        .nbytes_used = (size_t) (pos - dest_start), \
         .maybe_auxv = out_auxv \
        }; \
     } \
@@ -674,7 +678,7 @@ struct auxv_copy_status copy_and_resize_auxv(
 	MEMCPY_AND_INCREMENT(limits->p_argcount, sizeof *limits->p_argcount, AUXV_ARGCOUNT);
 #define COPY_VEC(T, frag, FRAG) /* HACK: to leave dest_frag_vector_start decl in calling scope, delay */ \
                                 /* the do {} while (0)... don't use after do/while/if without { } ! */ \
-	ALIGN_UP_TO(_Alignof (T), AUXV_ ## FRAG ## _VECTOR); \
+	ALIGN_UP_TO(ALIGNOF (T), AUXV_ ## FRAG ## _VECTOR); \
 	T* dest_ ## frag ## _vector_start = (T*) pos; \
 	do { \
 	/* Copy up to the size the caller wanted. */ \
@@ -957,8 +961,8 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	 * - if moving any of the stack, use prctl(PR_SET_MM) to update the relevant kernel pointers.
 	 */
 	return (struct auxv_copy_status) {
-		.nbytes_used = pos - dest_start,
 		.last_component_copied = last_copied,
+		.nbytes_used = (size_t) (pos - dest_start),
 		.maybe_auxv = out_auxv
 	};
 }
