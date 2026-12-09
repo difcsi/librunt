@@ -46,6 +46,12 @@ extern struct _IO_FILE *stderr;
 extern struct _IO_FILE *const stderr;
 #endif
 #endif
+/* The auxv code narrates its work only if built with RELF_AUXV_DEBUG. */
+#ifdef RELF_AUXV_DEBUG
+#define relf_auxv_debug(...) do { fprintf(stderr, __VA_ARGS__); fflush(stderr); } while (0)
+#else
+#define relf_auxv_debug(...) do { if (0) fprintf(stderr, __VA_ARGS__); } while (0)
+#endif
 
 /* 
 
@@ -502,15 +508,14 @@ struct auxv_limits get_auxv_limits(ElfW(auxv_t) *aux_vector_start)
 	VISIT_ALL_STRINGS(ENUMERATE_ASCIIZ_CANDIDATE_PAGES);
 	/* Now we have a big array of page numbers, with many duplicates. Sort it. */
 	qsort(&asciiz_pagenums[0], n_pagenums_used, sizeof asciiz_pagenums[0], compare_unsigned_long);
-	fprintf(stderr, "enumerated %ld (likely highly duplicated) asciiz pages\n", (long) n_pagenums_used);
+	relf_auxv_debug("enumerated %ld (likely highly duplicated) asciiz pages\n", (long) n_pagenums_used);
 	if (n_pagenums_used > 0)
 	{
-		fprintf(stderr, "first and last: %p, %p\n",
+		relf_auxv_debug("first and last: %p, %p\n",
 			(void*) asciiz_pagenums[0],
 			(void*) asciiz_pagenums[n_pagenums_used-1]
 		);
 	}
-	fflush(stderr);
 	/* Now we still have the duplicates, but we can just skip over them. */
 #define proj(n) (*(n))
 	unsigned long *found = bsearch_leq_generic(unsigned long, PAGENUM(lims.env_vector_terminator + 1),
@@ -523,7 +528,7 @@ struct auxv_limits get_auxv_limits(ElfW(auxv_t) *aux_vector_start)
 	{
 		while (*found < PAGENUM(lowest_asciiz_seen) && found != &asciiz_pagenums[n_pagenums_used])
 		{
-			fprintf(stderr, "skipping too-low pagenum %p\n", (void*) *found); fflush(stderr);
+			relf_auxv_debug("skipping too-low pagenum %p\n", (void*) *found);
 			++found;
 		}
 	}
@@ -531,7 +536,7 @@ struct auxv_limits get_auxv_limits(ElfW(auxv_t) *aux_vector_start)
 	if (!found && n_pagenums_used > 0 && asciiz_pagenums[0] >= PAGENUM(lims.env_vector_terminator + 1))
 	{
 		found = &asciiz_pagenums[0];
-		fprintf(stderr, "initial asciiz pagenum %p\n", (void*) *found); fflush(stderr);
+		relf_auxv_debug("initial asciiz pagenum %p\n", (void*) *found);
 	}
 	if (!found || found == &asciiz_pagenums[n_pagenums_used])
 	{
@@ -569,9 +574,7 @@ found
 		while (found + 1 != &asciiz_pagenums[n_pagenums_used]
 				&& *(found + 1) <= *found + 1)
 		{
-			fprintf(stderr, "searching beyond included pagenum %p\n", (void*) *found);
-			fflush(stderr);
-
+			relf_auxv_debug("searching beyond included pagenum %p\n", (void*) *found);
 			++found;
 		}
 		unsigned long *found_upper = found;
@@ -837,7 +840,7 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	char *out_additional_asciiz_start = pos;
 	if (in_additional_asciiz_data && in_additional_asciiz_data_nbytes > 0)
 	{
-		fprintf(stderr, "copying additional asciiz (beginning: \"%s\") to memory starting at %p\n",
+		relf_auxv_debug("copying additional asciiz (beginning: \"%s\") to memory starting at %p\n",
 			in_additional_asciiz_data, out_additional_asciiz_start);
 		MEMCPY_AND_INCREMENT(in_additional_asciiz_data, in_additional_asciiz_data_nbytes,
 			AUXV_AUX_VECTOR);
@@ -858,24 +861,22 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 	{ \
 		if (!(filter(p_ent))) continue; \
 		char *ptr = (char*) proj(p_ent); \
-		fprintf(stderr, "(0) considering adjusting a vector value %p (\"%s\")" \
+		relf_auxv_debug("(0) considering adjusting a vector value %p (\"%s\")" \
 		   " in az %p-%p +n az %p-%p\n", ptr, ptr, \
 			limits->asciiz_start, limits->asciiz_end, \
 			in_additional_asciiz_data ?: NULL, \
 			in_additional_asciiz_data ? ((char*) in_additional_asciiz_data + in_additional_asciiz_data_nbytes) : NULL); \
-		fflush(stderr); \
 		if (ptr >= limits->asciiz_start && ptr < limits->asciiz_end) \
 		{ \
 			unsigned long offset = ptr - limits->asciiz_start; \
 			size_t len = strnlen(ptr, limits->asciiz_end - ptr); \
-			fprintf(stderr, "(1) start falls withing asciiz; end? len %ld, in offset 0x%lx, max out offset 0x%lx\n", (long) len, (long) offset, (long) max_offset_into_copied_old_asciiz); fflush(stderr); \
+			relf_auxv_debug("(1) start falls withing asciiz; end? len %ld, in offset 0x%lx, max out offset 0x%lx\n", (long) len, (long) offset, (long) max_offset_into_copied_old_asciiz); \
 			if (offset + len + 1 <= max_offset_into_copied_old_asciiz) { \
-				fprintf(stderr, "(2) end also\n"); fflush(stderr); \
+				relf_auxv_debug("(2) end also\n"); \
 				char *old_p = (char*) proj(p_ent); \
 				proj(p_ent) = copied_out_old_asciiz_start + offset; \
-				fprintf(stderr, "(3) adjusted a vector value (\"%s\") in asciiz:" \
+				relf_auxv_debug("(3) adjusted a vector value (\"%s\") in asciiz:" \
 				   " offset 0x%lx is now at %p\n", old_p, offset, proj(p_ent)); \
-				fflush(stderr); \
 			} \
 		} \
 		else if (in_additional_asciiz_data && ptr >= in_additional_asciiz_data && \
@@ -885,16 +886,15 @@ create_elf_tables(struct linux_binprm *bprm, const struct elfhdr *exec,
 			/* length of the string in the input data */ \
 			size_t len = strnlen(ptr, in_additional_asciiz_data_nbytes - \
 			    offset_within_in_additional_asciiz); \
-			fprintf(stderr, "(4) start falls withing additional; end? len %ld, in offset 0x%lx, max out offset 0x%lx\n", (long) len, offset_within_in_additional_asciiz, max_offset_into_out_additional_asciiz); fflush(stderr); \
+			relf_auxv_debug("(4) start falls withing additional; end? len %ld, in offset 0x%lx, max out offset 0x%lx\n", (long) len, offset_within_in_additional_asciiz, max_offset_into_out_additional_asciiz); \
 			if (offset_within_in_additional_asciiz + len + 1 <= max_offset_into_out_additional_asciiz) { \
-			   fprintf(stderr, "(5) end also\n"); fflush(stderr); \
+			   relf_auxv_debug("(5) end also\n"); \
 			   char *old_p = (char*) proj(p_ent); \
 			   proj(p_ent) = out_additional_asciiz_start + offset_within_in_additional_asciiz; \
-				fprintf(stderr, "(6) adjusted a vector value (\"%s\") in additional asciiz:" \
+				relf_auxv_debug("(6) adjusted a vector value (\"%s\") in additional asciiz:" \
 				   " offset 0x%lx is now at %p + %lx = %p (was %p)\n", old_p, \
 					(long) offset_within_in_additional_asciiz, out_additional_asciiz_start, \
 					offset_within_in_additional_asciiz, (void*)(proj(p_ent)), old_p); \
-				fflush(stderr); \
 			} else { \
 			  fprintf(stderr, "fishy: no room adjust a vector value (\"%s\") in additional asciiz:" \
 			   " offset 0x%lx is at %p + %lx = %p\n", (char*) (proj(p_ent)), \
