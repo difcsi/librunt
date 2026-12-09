@@ -366,8 +366,9 @@ void *dlvsym(void *handle, const char *symbol, const char *version)
 	
 	if (!orig_dlvsym)
 	{
-		if (__avoid_libdl_calls && !we_set_flag) abort();
-		orig_dlvsym = dlsym(RTLD_NEXT, "dlvsym");
+		/* Fake dlsym, as for dladdr: we may be inside a libdl call. */
+		orig_dlvsym = fake_dlsym(RTLD_NEXT, "dlvsym");
+		if (orig_dlvsym == (void*) -1) abort();
 		if (!orig_dlvsym) abort();
 	}
 	/* FIXME: RTLD_NEXT is taken relative to us, as it was in dlsym. */
@@ -386,8 +387,9 @@ void *dlmopen(long nsid, const char *file, int mode)
 	
 	if (!orig_dlmopen)
 	{
-		if (__avoid_libdl_calls && !we_set_flag) abort();
-		orig_dlmopen = dlsym(RTLD_NEXT, "dlmopen");
+		/* Fake dlsym, as for dladdr: we may be inside a libdl call. */
+		orig_dlmopen = fake_dlsym(RTLD_NEXT, "dlmopen");
+		if (orig_dlmopen == (void*) -1) abort();
 		if (!orig_dlmopen) abort();
 	}
 	void *ret = orig_dlmopen(nsid, file, mode);
@@ -404,8 +406,9 @@ int dladdr1(const void *addr, Dl_info *info, void **extra, int flags)
 	
 	if (!orig_dladdr1)
 	{
-		if (__avoid_libdl_calls && !we_set_flag) abort();
-		orig_dladdr1 = dlsym(RTLD_NEXT, "dladdr1");
+		/* Fake dlsym, as for dladdr: we may be inside a libdl call. */
+		orig_dladdr1 = fake_dlsym(RTLD_NEXT, "dladdr1");
+		if (orig_dladdr1 == (void*) -1) abort();
 		if (!orig_dladdr1) abort();
 	}
 	int ret = orig_dladdr1(addr, info, extra, flags);
