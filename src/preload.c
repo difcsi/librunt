@@ -31,10 +31,11 @@
  * the real libdl... we set it when we're about to call into libdl.
  * So if a client gets control, it knows a libdl call is active and
  * it shouldn't do one reentrantly. And we apply the same rule
- * to ourselves. */
-_Bool __avoid_libdl_calls;
+ * to ourselves. Per thread, as are libdl's errors: another thread's
+ * libdl call must not stop ours, nor take our error. */
+__thread _Bool __avoid_libdl_calls;
 
-static char *our_dlerror;
+static __thread char *our_dlerror;
 static char *call_orig_dlerror(void);
 
 /* We intercept dlopen() so that we can generate a __runt_files_notify_load() call
@@ -311,7 +312,7 @@ void *dlsym(void *handle, const char *symbol)
 	struct link_map *caller;
 	if (handle == RTLD_NEXT
 			&& NULL != (caller = get_highest_loaded_object_below(__builtin_return_address(0)))
-			&& caller != get_highest_loaded_object_below((void*) &our_dlerror))
+			&& caller != get_highest_loaded_object_below((void*) dlsym_after))
 	{
 		void *ret = dlsym_after(caller, symbol);
 		if (ret != (void*) -1)
