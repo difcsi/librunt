@@ -402,11 +402,8 @@ struct file_metadata *__runt_files_create_metadata(struct link_map *l, const voi
 {
 	const char *tmp = dynobj_name_from_dlpi_name(l->l_name,
 		(void*) l->l_addr);
-	/* To avoid reentrancy problems when initializing any meta-DSO we may load,
-	 * avoid hanging on to the static buffer pointer returned by
-	 * dynobj_name_from_dlpi_name... do the strdup here, and we will push
-	 * this pointer into the file_metadata struct later, whose deallocator will
-	 * free it. */
+	/* That name is only good until we return. We will push a copy into the
+	 * file_metadata struct later, whose deallocator will free it. */
 	const char *dynobj_name = __private_strdup(tmp);
 	debug_printf(1, "librunt notified of load of object %s\n", dynobj_name);
 	/* FIXME: if we had the original fd that was exec'd or mmap'd, that would be great.

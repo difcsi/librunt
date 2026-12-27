@@ -41,8 +41,12 @@ struct dl_phdr_info;
 int dl_for_one_object_phdrs(void *handle,
 	int (*callback) (struct dl_phdr_info *info, size_t size, void *data),
 	void *data) PROTECTED;
-const char *dynobj_name_from_dlpi_name(const char *dlpi_name,
-	void *dlpi_addr) PROTECTED;
+/* buf has room for 4096 bytes. (It can't be thread-local: that would take too much static TLS.) */
+const char *dynobj_name_from_dlpi_name_into(const char *dlpi_name,
+	void *dlpi_addr, char *buf) PROTECTED;
+/* This result lives until the end of the enclosing block. */
+#define dynobj_name_from_dlpi_name(dlpi_name, dlpi_addr) \
+	dynobj_name_from_dlpi_name_into((dlpi_name), (dlpi_addr), (char[4096]){0})
 const char *__runt_get_exe_realpath(void) PROTECTED;
 struct link_map *__runt_files_lookup_by_addr(void *addr) PROTECTED;
 struct file_metadata;
