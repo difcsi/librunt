@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <errno.h>
+#include <pthread.h>
 #include "librunt_private.h"
 /* We don't have raw_write, so... HACK. */
 #ifndef RAW_SYSCALL_DEFS_H_
@@ -161,6 +162,57 @@ skip_load:
 	return ret;
 }
 
+/* A closed file may stay loaded, and go with a later dlclose() of another. */
+struct closed_file
+{
+	struct closed_file *next;
+	char name[];
+};
+static struct closed_file *closed_files;
+static pthread_mutex_t closed_files_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int has_name_cb(struct dl_phdr_info *info, size_t size, void *name)
+{
+	return 0 == strcmp(info->dlpi_name, (const char *) name);
+}
+static void remember_closed_file(const char *name)
+{
+	/* We are only notified of files loaded in our own namespace. */
+	if (!dl_iterate_phdr(has_name_cb, (void*) name)) return;
+	struct closed_file *f = __private_malloc(sizeof *f + strlen(name) + 1);
+	if (!f) abort();
+	f->next = NULL;
+	strcpy(f->name, name);
+	pthread_mutex_lock(&closed_files_mutex);
+	struct closed_file **p = &closed_files;
+	while (*p && 0 != strcmp((*p)->name, name)) p = &(*p)->next;
+	if (!*p) { *p = f; f = NULL; }
+	pthread_mutex_unlock(&closed_files_mutex);
+	__private_free(f);
+}
+static void notify_unloaded_files(void)
+{
+	struct closed_file *unloaded = NULL;
+	pthread_mutex_lock(&closed_files_mutex);
+	for (struct closed_file **p = &closed_files; *p; )
+	{
+		struct closed_file *f = *p;
+		if (dl_iterate_phdr(has_name_cb, f->name)) { p = &f->next; continue; }
+		*p = f->next;
+		f->next = unloaded;
+		unloaded = f;
+	}
+	pthread_mutex_unlock(&closed_files_mutex);
+	/* A client may call dlclose() here, so we can't hold the lock. */
+	while (unloaded)
+	{
+		struct closed_file *f = unloaded;
+		unloaded = f->next;
+		__runt_files_notify_unload(f->name);
+		__private_free(f);
+	}
+}
+
 int dlclose(void *handle)
 {
 	/* FIXME: liballocs needs a way to purge its cache on dynamic unloading,
@@ -173,7 +225,6 @@ int dlclose(void *handle)
 	if (!orig_dlclose)
 	{
 		orig_dlclose = dlsym(RTLD_NEXT, "dlclose");
-		orig_dlopen = dlsym(RTLD_NEXT, "dlopen");
 		assert(orig_dlclose);
 	}
 #if 0
@@ -185,31 +236,15 @@ int dlclose(void *handle)
 	else
 	{
 #endif
-		char *copied_filename = strdup(((struct link_map *) handle)->l_name);
-		assert(copied_filename != NULL);
+		remember_closed_file(((struct link_map *) handle)->l_name);
 		
 		int ret = orig_dlclose(handle);
 		/* NOTE that a successful dlclose doesn't necessarily unload 
-		 * the library! To see whether it's really unloaded, we use 
-		 * dlopen *again* with RTLD_NOLOAD. FIXME: probably better
-		 * to use raw link map traversal somehow to test this. */
-		if (ret == 0)
-		{
-			// was it really unloaded?
-			void *h = orig_dlopen(copied_filename, RTLD_LAZY | RTLD_NOLOAD);
-			if (h == NULL)
-			{
-				// yes, it was unloaded
-				__runt_files_notify_unload(copied_filename);
-			}
-			else 
-			{
-				// it wasn't unloaded, so we do nothing
-			}
-		}
+		 * the library, and may unload others. We look at the link map to
+		 * see: a dlopen with RTLD_NOLOAD would take a reference. */
+		if (ret == 0) notify_unloaded_files();
 	
 	// out:
-		free(copied_filename);
 		if (we_set_flag) __avoid_libdl_calls = 0;
 		return ret;
 #if 0
