@@ -98,12 +98,11 @@ void __librunt_main_init(void)
 }
 
 // FIXME: do better!
-char *realpath_quick(const char *arg) __attribute__((visibility("hidden")));
-char *realpath_quick(const char *arg)
+char *realpath_quick_into(const char *arg, char *buf) __attribute__((visibility("hidden")));
+char *realpath_quick_into(const char *arg, char *buf)
 {
-	static char buf[4096];
 	errno = 0; // FIXME: why do we do this? Can we not just leave errno be?
-	char *ret = realpath(arg, &buf[0]);
+	char *ret = realpath(arg, buf);
 	if (errno && !ret) { errno = 0; return NULL; }
 	if (errno)
 	{
@@ -118,8 +117,8 @@ char *realpath_quick(const char *arg)
 	return ret;
 }
 
-const char *dynobj_name_from_dlpi_name(const char *dlpi_name, void *dlpi_addr) __attribute__((visibility("protected")));
-const char *dynobj_name_from_dlpi_name(const char *dlpi_name, void *dlpi_addr)
+const char *dynobj_name_from_dlpi_name_into(const char *dlpi_name, void *dlpi_addr, char *buf) __attribute__((visibility("protected")));
+const char *dynobj_name_from_dlpi_name_into(const char *dlpi_name, void *dlpi_addr, char *buf)
 {
 	if (strlen(dlpi_name) == 0)
 	{
@@ -160,7 +159,7 @@ const char *dynobj_name_from_dlpi_name(const char *dlpi_name, void *dlpi_addr)
 	else
 	{
 		// we need to realpath() it
-		const char *maybe_real = realpath_quick(dlpi_name);
+		const char *maybe_real = realpath_quick_into(dlpi_name, buf);
 		if (maybe_real) return maybe_real;
 		/* If realpath said nothing, it's a bogus non-empty filename. 
 		 * Return the filename directly. */

@@ -74,8 +74,9 @@ void *dlopen(const char *filename, int flag)
 	 * Maybe no, because it doesn't realpath() it... the dlpi_name can have symlinks. */
 	if (filename) 
 	{
-		const char *file_realname_raw = realpath_quick(filename);
-		if (!file_realname_raw) 
+		char realname_buf[4096];
+		const char *file_realname = realpath_quick_into(filename, realname_buf);
+		if (!file_realname)
 		{
 			/* The file does not exist. */
 			if (strchr(filename, '/') == NULL)
@@ -96,13 +97,13 @@ void *dlopen(const char *filename, int flag)
 #endif
 						NULL };
 				char libfullpath[4096];
-				for (const char **libsyspath = library_sys_paths ; !file_realname_raw && *libsyspath ; ++libsyspath)
+				for (const char **libsyspath = library_sys_paths ; !file_realname && *libsyspath ; ++libsyspath)
 				{
 					strcpy(libfullpath, *libsyspath);
 					strcat(libfullpath, filename);
-					file_realname_raw = realpath_quick(libfullpath);
+					file_realname = realpath_quick_into(libfullpath, realname_buf);
 				}
-				if (!file_realname_raw)
+				if (!file_realname)
 				{
 					debug_printf(0, "Failed attempt to load '%s' using system library search paths\n", filename);
 					goto skip_load;
@@ -110,7 +111,6 @@ void *dlopen(const char *filename, int flag)
 			}
 			else goto skip_load;
 		}
-		const char *file_realname = __private_strdup(file_realname_raw);
 		for (struct link_map *l = find_r_debug()->r_map; l; l = l->l_next)
 		{
 			const char *lm_ent_realname = dynobj_name_from_dlpi_name(l->l_name, (void*) l->l_addr);
@@ -118,7 +118,6 @@ void *dlopen(const char *filename, int flag)
 					(0 == strcmp(lm_ent_realname, file_realname)));
 			if (file_already_loaded) break;
 		}
-		__private_free((void*) file_realname);
 	}
 	
 	/* FIXME: the logic for avoiding libdl calls is a mess here. Since we

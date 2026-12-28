@@ -21,7 +21,9 @@ char *get_exe_dynobj_fullname(void) __attribute__((visibility("hidden")));
 char *get_exe_command_fullname(void) __attribute__((visibility("hidden")));
 char *get_exe_command_basename(void) __attribute__((visibility("hidden")));
 
-char *realpath_quick(const char *arg) __attribute__((visibility("hidden")));
+char *realpath_quick_into(const char *arg, char *buf) __attribute__((visibility("hidden")));
+/* As for dynobj_name_from_dlpi_name, the result lives until the end of the enclosing block. */
+#define realpath_quick(arg) realpath_quick_into((arg), (char[4096]){0})
 
 void init_early_libs(void) __attribute__((visibility("hidden")));
 #define MAX_EARLY_LIBS 512
