@@ -188,6 +188,7 @@ int dlclose(void *handle)
 		char *copied_filename = strdup(((struct link_map *) handle)->l_name);
 		assert(copied_filename != NULL);
 		
+		unsigned long long subs_before = __runt_symbols_notify_dlclose_begin();
 		int ret = orig_dlclose(handle);
 		/* NOTE that a successful dlclose doesn't necessarily unload 
 		 * the library! To see whether it's really unloaded, we use 
@@ -211,6 +212,7 @@ int dlclose(void *handle)
 	// out:
 		free(copied_filename);
 		if (we_set_flag) __avoid_libdl_calls = 0;
+		__runt_symbols_notify_dlclose_end(subs_before);
 		return ret;
 #if 0
 	}
