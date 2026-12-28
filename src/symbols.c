@@ -40,23 +40,41 @@ void __runt_symbols_init(void)
 #ifndef DLADDR_CACHE_SIZE
 #define DLADDR_CACHE_SIZE 16
 #endif
-struct dladdr_cache_rec { const void *addr; Dl_info info; };
+/* version is odd while the entry is being written; others then skip it, and never wait. */
+struct dladdr_cache_rec { unsigned version; const void *addr; Dl_info info; };
 static struct dladdr_cache_rec dladdr_cache[DLADDR_CACHE_SIZE];
 static unsigned dladdr_cache_next_free;
+
+static void cache_dladdr(const void *addr, Dl_info info)
+{
+	unsigned i = __atomic_load_n(&dladdr_cache_next_free, __ATOMIC_RELAXED);
+	__atomic_store_n(&dladdr_cache_next_free, (i + 1) % DLADDR_CACHE_SIZE, __ATOMIC_RELAXED);
+	if (i + 1 == DLADDR_CACHE_SIZE) debug_printf(5, "dladdr cache wrapped around\n");
+	struct dladdr_cache_rec *rec = &dladdr_cache[i];
+	unsigned version = __atomic_load_n(&rec->version, __ATOMIC_RELAXED);
+	if (version % 2 || !__atomic_compare_exchange_n(&rec->version, &version, version + 1,
+		0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	rec->addr = addr;
+	rec->info = info;
+	__atomic_store_n(&rec->version, version + 2, __ATOMIC_RELEASE);
+}
 
 Dl_info dladdr_with_cache(const void *addr); // __attribute__((visibility("protected")));
 Dl_info dladdr_with_cache(const void *addr)
 {
 	for (unsigned i = 0; i < DLADDR_CACHE_SIZE; ++i)
 	{
-		if (dladdr_cache[i].addr)
+		struct dladdr_cache_rec *rec = &dladdr_cache[i];
+		unsigned version = __atomic_load_n(&rec->version, __ATOMIC_ACQUIRE);
+		if (version % 2 == 0 && rec->addr && rec->addr == addr)
 		{
-			if (dladdr_cache[i].addr == addr)
-			{
-				/* This entry is useful, so maximise #misses before we recycle it. */
-				dladdr_cache_next_free = (i + 1) % DLADDR_CACHE_SIZE;
-				return dladdr_cache[i].info;
-			}
+			Dl_info found = rec->info;
+			__atomic_thread_fence(__ATOMIC_ACQUIRE);
+			if (__atomic_load_n(&rec->version, __ATOMIC_RELAXED) != version) continue;
+			/* This entry is useful, so maximise #misses before we recycle it. */
+			__atomic_store_n(&dladdr_cache_next_free, (i + 1) % DLADDR_CACHE_SIZE, __ATOMIC_RELAXED);
+			return found;
 		}
 	}
 	Dl_info info;
@@ -64,14 +82,7 @@ Dl_info dladdr_with_cache(const void *addr)
 	assert(ret != 0);
 
 	/* always cache the dladdr result */
-#define CACHE_ENTRY(addr, info) \
-	dladdr_cache[dladdr_cache_next_free++] = (struct dladdr_cache_rec) { (addr), (info) }; \
-	if (dladdr_cache_next_free == DLADDR_CACHE_SIZE) \
-	{ \
-		debug_printf(5, "dladdr cache wrapped around\n"); \
-		dladdr_cache_next_free = 0; \
-	}
-	CACHE_ENTRY(addr, info)
+	cache_dladdr(addr, info);
 	return info;
 }
 
@@ -113,6 +124,6 @@ Dl_info fake_dladdr_with_cache(const void *addr)
 			LINEAR_LOOKUP_IN_SYMTAB(fm->symtab, fm->symtabndx, fm->strtab)
 		}
 	}
-	CACHE_ENTRY(addr, info)
+	cache_dladdr(addr, info);
 	return info;
 }
