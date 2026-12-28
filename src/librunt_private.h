@@ -23,6 +23,9 @@ char *get_exe_command_basename(void) __attribute__((visibility("hidden")));
 
 char *realpath_quick(const char *arg) __attribute__((visibility("hidden")));
 
+unsigned long long __runt_symbols_notify_dlclose_begin(void) __attribute__((visibility("hidden")));
+void __runt_symbols_notify_dlclose_end(unsigned long long subs_before) __attribute__((visibility("hidden")));
+
 void init_early_libs(void) __attribute__((visibility("hidden")));
 #define MAX_EARLY_LIBS 512
 extern struct link_map *early_lib_handles[MAX_EARLY_LIBS] __attribute((visibility("hidden")));
